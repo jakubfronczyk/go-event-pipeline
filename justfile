@@ -41,6 +41,10 @@ db-consumer:
 
 # ---- Producer migrations ----
 
+# Create new producer migration files (usage: just migrate-producer-new NAME)
+migrate-producer-new name:
+    migrate create -ext sql -dir migrations/producer -seq {{name}}
+
 # Apply all pending producer migrations
 migrate-producer-up:
     migrate -path migrations/producer -database "$PRODUCER_DB_URL" up
@@ -53,7 +57,15 @@ migrate-producer-down:
 migrate-producer-status:
     migrate -path migrations/producer -database "$PRODUCER_DB_URL" version
 
+# Force producer migrations to a specific version (usage: just migrate-producer-force VERSION)
+migrate-producer-force version:
+    migrate -path migrations/producer -database "$PRODUCER_DB_URL" force {{version}}
+
 # ---- Consumer migrations ----
+
+# Create new consumer migration files (usage: just migrate-consumer-new NAME)
+migrate-consumer-new name:
+    migrate create -ext sql -dir migrations/consumer -seq {{name}}
 
 # Apply all pending consumer migrations
 migrate-consumer-up:
@@ -66,3 +78,7 @@ migrate-consumer-down:
 # Show consumer migration status
 migrate-consumer-status:
     migrate -path migrations/consumer -database "$CONSUMER_DB_URL" version
+
+# Force consumer migrations to a specific version (usage: just migrate-consumer-force VERSION)
+migrate-consumer-force version:
+    migrate -path migrations/consumer -database "$CONSUMER_DB_URL" force {{version}}
