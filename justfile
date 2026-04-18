@@ -29,6 +29,16 @@ ps:
 logs:
     docker compose logs -f
 
+# ---- Run ----
+
+# Run the producer service
+run-producer:
+    go run ./cmd/producer
+
+# Build the producer binary into bin/
+build-producer:
+    go build -o bin/producer ./cmd/producer
+
 # ---- Database shells ----
 
 # Open psql shell on producer DB
