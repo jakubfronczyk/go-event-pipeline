@@ -1,0 +1,38 @@
+services:
+  producer-db:
+    image: postgres:16-alpine
+    container_name: gep-producer-db
+    environment:
+      POSTGRES_USER: producer
+      POSTGRES_PASSWORD: producer
+      POSTGRES_DB: producer
+    ports:
+      - "5433:5432"
+    volumes:
+      - producer-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U producer"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+  consumer-db:
+    image: postgres:16-alpine
+    container_name: gep-consumer-db
+    environment:
+      POSTGRES_USER: consumer
+      POSTGRES_PASSWORD: consumer
+      POSTGRES_DB: consumer
+    ports:
+      - "5434:5432"
+    volumes:
+      - consumer-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U consumer"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
+volumes:
+  producer-db-data:
+  consumer-db-data:

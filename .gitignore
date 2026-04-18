@@ -1,0 +1,73 @@
+# ---- Go ----
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Compiled binaries from cmd/*
+/bin/
+/cmd/producer/producer
+/cmd/consumer/consumer
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of `go test -coverprofile`
+*.out
+coverage.txt
+coverage.html
+
+# Go workspace file
+go.work
+go.work.sum
+
+# Dependency directories (when vendoring)
+vendor/
+
+# Go build cache
+.cache/
+
+# ---- Environment ----
+.env
+.env.local
+.env.*.local
+*.env
+
+# ---- Docker ----
+# Local-only compose overrides
+docker-compose.override.yml
+
+# ---- IDE / Editor ----
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.project
+.settings/
+.classpath
+
+# ---- OS ----
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# ---- Misc ----
+# Air live-reload tmp dir (if you ever use it)
+tmp/
+
+# Delve debugger
+__debug_bin
+__debug_bin*
+
+# Profiling output
+*.prof
+*.pprof
+cpu.out
+mem.out
