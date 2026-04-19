@@ -107,10 +107,10 @@ go-event-pipeline/
 > Status: in active development. Setup instructions will be finalized as milestones complete.
 
 ```bash
-docker compose up -d       # Postgres + NATS
-make migrate-up            # Apply schema to both services
-make run-producer          # Start producer on :8080
-make run-consumer          # Start consumer (subscribes to events)
+just up                    # Postgres + NATS
+just migrate-up            # Apply schema to both services
+just run-producer          # Start producer on :8080
+just run-consumer          # Start consumer (subscribes to events)
 
 curl -X POST localhost:8080/users \
   -H "Content-Type: application/json" \
@@ -127,7 +127,7 @@ curl -X POST localhost:8080/users \
 
 ## Milestones
 
-- [ ] **M1** — Producer: HTTP handler + transactional write to users + outbox tables
+- [x] **M1** — Producer: HTTP handler + transactional write to users + outbox tables
 - [ ] **M2** — Producer: outbox dispatcher (polling, publish to stdout, mark delivered)
 - [ ] **M3** — Swap stdout for NATS; build consumer with inbox deduplication
 - [ ] **M4** — Consumer-side outbox for SMTP side effects

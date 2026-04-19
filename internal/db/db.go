@@ -1,3 +1,4 @@
+// Package db provides database connection and pinging
 package db
 
 import (
@@ -24,8 +25,8 @@ func Connect(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("failed to connect to database: %w", err)
 	}
 
-	ping, cancle := context.WithTimeout(ctx, 5*time.Second)
-	defer cancle()
+	ping, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	if err := pool.Ping(ping); err != nil {
 		return nil, fmt.Errorf("failed to ping database: %w", err)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/jakubfronczyk/go-event-pipeline/internal/config"
 	"github.com/jakubfronczyk/go-event-pipeline/internal/db"
+	"github.com/jakubfronczyk/go-event-pipeline/internal/users"
 )
 
 func main() {
@@ -43,8 +44,12 @@ func main() {
 		"db_name", pool.Config().ConnConfig.Database,
 	)
 
+	usersService := users.NewService(pool)
+	usersHandler := users.NewHandler(usersService)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", healthHandler)
+	mux.HandleFunc("POST /users", usersHandler.Register)
 
 	server := &http.Server{
 		Addr:              ":8080",
