@@ -56,28 +56,31 @@ This is the classic **dual-write problem** in distributed systems. Outbox solves
 ## Patterns implemented
 
 ### Transactional Outbox (producer side)
+
 The producer writes both the business data and the event to its database in one transaction. A background dispatcher reads the outbox table and publishes to the broker, with retries and backoff. The database is the single source of truth — if publishing fails, the event stays and is retried.
 
 ### Inbox (consumer side)
+
 The consumer stores every processed event ID in an inbox table, deduplicating incoming duplicates. Side effects that can't be part of a DB transaction (SMTP, external APIs) are themselves moved through the consumer's own outbox.
 
 ### At-least-once delivery + idempotent consumers
+
 The industry-standard contract for reliable event-driven systems. Exactly-once delivery across systems is mathematically impossible (Two Generals Problem); this pipeline provides the practical equivalent through deduplication.
 
 ---
 
 ## Tech stack
 
-| Concern | Choice | Why |
-|---|---|---|
-| Language | Go 1.25+ | Simple concurrency primitives, strong stdlib for HTTP/DB |
-| Database | PostgreSQL 16 | Transactional outbox needs a real RDBMS; `SELECT ... FOR UPDATE SKIP LOCKED` for dispatcher concurrency |
-| DB driver | `pgx/v5` | Native Postgres driver with connection pooling |
-| Message broker | NATS JetStream | Lightweight, idiomatic in Go, persistent subscriptions |
-| Migrations | `golang-migrate` | Versioned schema changes |
-| Logging | `log/slog` (stdlib) | Structured logging without third-party deps |
-| Config | env vars + `godotenv` | 12-factor style |
-| Containerization | Docker Compose | One-command local setup |
+| Concern          | Choice                | Why                                                                                                     |
+| ---------------- | --------------------- | ------------------------------------------------------------------------------------------------------- |
+| Language         | Go 1.25+              | Simple concurrency primitives, strong stdlib for HTTP/DB                                                |
+| Database         | PostgreSQL 16         | Transactional outbox needs a real RDBMS; `SELECT ... FOR UPDATE SKIP LOCKED` for dispatcher concurrency |
+| DB driver        | `pgx/v5`              | Native Postgres driver with connection pooling                                                          |
+| Message broker   | NATS JetStream        | Lightweight, idiomatic in Go, persistent subscriptions                                                  |
+| Migrations       | `golang-migrate`      | Versioned schema changes                                                                                |
+| Logging          | `log/slog` (stdlib)   | Structured logging without third-party deps                                                             |
+| Config           | env vars + `godotenv` | 12-factor style                                                                                         |
+| Containerization | Docker Compose        | One-command local setup                                                                                 |
 
 ---
 
@@ -148,7 +151,7 @@ CDC tailing the Postgres WAL is lower-latency and arguably more elegant, but add
 Kafka is the more common choice in production, but for a portfolio piece NATS is dramatically simpler to run locally and exercises the same patterns. The `broker` package abstracts the broker interface so swapping to Kafka/RabbitMQ is mechanical.
 
 **Why a consumer-side outbox?**
-The inbox alone prevents duplicate *processing*, but external side effects (sending email) still have their own dual-write problem between "mark processed" and "send email." The consumer's outbox captures the side effect as a DB row first, then a separate worker performs it reliably.
+The inbox alone prevents duplicate _processing_, but external side effects (sending email) still have their own dual-write problem between "mark processed" and "send email." The consumer's outbox captures the side effect as a DB row first, then a separate worker performs it reliably.
 
 ---
 
@@ -156,5 +159,4 @@ The inbox alone prevents duplicate *processing*, but external side effects (send
 
 - [Pattern: Transactional outbox — microservices.io](https://microservices.io/patterns/data/transactional-outbox.html)
 - [Pattern: Idempotent consumer — microservices.io](https://microservices.io/patterns/communication-style/idempotent-consumer.html)
-- Kleppmann, M. — *Designing Data-Intensive Applications*, ch. 11 (Stream Processing)
 - The Two Generals Problem — why exactly-once delivery is impossible

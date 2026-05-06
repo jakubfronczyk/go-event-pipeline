@@ -31,7 +31,8 @@ func (s *Service) Register(ctx context.Context, email, name string) (*User, erro
 	if err != nil {
 		return nil, fmt.Errorf("users.Register: begin tx: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	// Rollback is a no-op if Commit already succeeded.
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	var user User
 	const insertUser = `
