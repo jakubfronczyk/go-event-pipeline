@@ -12,6 +12,7 @@ import (
 
 	"github.com/jakubfronczyk/go-event-pipeline/internal/config"
 	"github.com/jakubfronczyk/go-event-pipeline/internal/db"
+	"github.com/jakubfronczyk/go-event-pipeline/internal/outbox"
 	"github.com/jakubfronczyk/go-event-pipeline/internal/users"
 )
 
@@ -36,6 +37,15 @@ func main() {
 		os.Exit(1)
 	}
 	defer pool.Close()
+
+	dispatcher := outbox.NewDispatcher(pool, outbox.StdoutPublisher{}, 5*time.Second, 10)
+	dispatcherDone := make(chan struct{})
+	go func() {
+		defer close(dispatcherDone)
+		if err := dispatcher.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			slog.Error("dispatcher stopped unexpectedly", "error", err)
+		}
+	}()
 
 	slog.Info("producer started",
 		"service", "producer",
@@ -85,6 +95,9 @@ func main() {
 	} else {
 		slog.Info("http server stopped cleanly")
 	}
+
+	<-dispatcherDone
+	slog.Info("dispatcher stopped wihtout problems")
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
