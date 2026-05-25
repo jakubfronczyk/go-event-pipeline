@@ -63,6 +63,7 @@ func (d *Dispatcher) dispatch(ctx context.Context) error {
 		}
 		if err := d.publisher.Publish(ctx, evt); err != nil {
 			slog.ErrorContext(ctx, "publish failed", "event_id", row.EventID)
+			continue
 		}
 		delivered = append(delivered, row.ID)
 	}
