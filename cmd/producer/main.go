@@ -38,7 +38,19 @@ func main() {
 	}
 	defer pool.Close()
 
-	dispatcher := outbox.NewDispatcher(pool, outbox.StdoutPublisher{}, 5*time.Second, 10)
+	publisher, err := outbox.NewNatsPublisher(
+		cfg.NatsURL,
+		cfg.NatsStream,
+		cfg.NatsSubject,
+	)
+	if err != nil {
+		slog.Error("nats publisher fails", "error", err)
+		os.Exit(1)
+	}
+
+	defer publisher.Close()
+
+	dispatcher := outbox.NewDispatcher(pool, publisher, 5*time.Second, 10)
 	dispatcherDone := make(chan struct{})
 	go func() {
 		defer close(dispatcherDone)
@@ -47,7 +59,8 @@ func main() {
 		}
 	}()
 
-	slog.Info("producer started",
+	slog.Info(
+		"producer started",
 		"service", "producer",
 		"db_host", pool.Config().ConnConfig.Host,
 		"db_port", pool.Config().ConnConfig.Port,

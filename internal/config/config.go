@@ -9,12 +9,18 @@ import (
 
 type Config struct {
 	DatabaseURL string
+	NatsURL     string
+	NatsStream  string
+	NatsSubject string
 }
 
 // Load reads config from env variables.
 func Load() (*Config, error) {
 	cfg := &Config{
 		DatabaseURL: os.Getenv("PRODUCER_DB_URL"),
+		NatsURL:     os.Getenv("NATS_URL"),
+		NatsStream:  os.Getenv("NATS_STREAM"),
+		NatsSubject: os.Getenv("NATS_SUBJECT"),
 	}
 
 	if err := cfg.validate(); err != nil {
@@ -28,6 +34,10 @@ func Load() (*Config, error) {
 func (c *Config) validate() error {
 	if c.DatabaseURL == "" {
 		return errors.New("PRODUCER_DB_URL is required")
+	}
+
+	if c.NatsURL == "" {
+		return errors.New("NATS_URL is required")
 	}
 
 	return nil

@@ -3,24 +3,32 @@ package outbox
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"time"
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
 type NatsPublisher struct {
-	conn   *nats.Conn
-	js     jetstream.JetStream
-	stream string
+	conn    *nats.Conn
+	js      jetstream.JetStream
+	stream  string
+	subject string
 }
 
 var _ Publisher = (*NatsPublisher)(nil)
 
 // NewNatsPublisher connects to NATS, opens a JetStream context, and ensures
 // that the stream exists. Call once on startup.
-func NewNatsPublisher(ctx context.Context, url, streamName, subject string) (*NatsPublisher, error) {
+func NewNatsPublisher(url, streamName, subject string) (*NatsPublisher, error) {
 	// Layer 1: the raw connection (core NATS lives there)
-	conn, err := nats.Connect(url)
+	conn, err := nats.Connect(
+		url,
+		nats.RetryOnFailedConnect(true),
+		nats.MaxReconnects(-1),
+		nats.ReconnectWait(2*time.Second),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("connecting to NATS: %w", err)
 	}
@@ -32,24 +40,52 @@ func NewNatsPublisher(ctx context.Context, url, streamName, subject string) (*Na
 		return nil, fmt.Errorf("nats: connecting to JetStream: %w", err)
 	}
 
-	// Layer 3: Ensure the stream exists. Idempotent: creeate if a untouched if present.
-	_, err = js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name: streamName,
-		Subjects: []string{
-			subject,
-		},
-		Storage: jetstream.FileStorage, // durable, on-disk
-	})
-	if err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("nats: stream %q: %w", streamName, err)
-	}
+	// // Layer 3: Ensure the stream exists. Idempotent: creeate if a untouched if present.
+	// _, err = js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+	// 	Name: streamName,
+	// 	Subjects: []string{
+	// 		subject,
+	// 	},
+	// 	Storage: jetstream.FileStorage, // durable, on-disk
+	// })
+	// if err != nil {
+	// 	conn.Close()
+	// 	return nil, fmt.Errorf("nats: stream %q: %w", streamName, err)
+	// }
 
 	return &NatsPublisher{
-		conn:   conn,
-		js:     js,
-		stream: streamName,
+		conn:    conn,
+		js:      js,
+		stream:  streamName,
+		subject: subject,
 	}, nil
+}
+
+// EnsureStream makes sure the JetStream stream exists. It does a round-trip
+// to the server, so it can only succeed once the connect is live.
+func (p *NatsPublisher) EnsureStream(ctx context.Context) error {
+	for {
+		err := p.createStream(ctx)
+		if err == nil {
+			return nil // stream ready
+		}
+		slog.Warn("nats: stream not ready", "error", err)
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func (p *NatsPublisher) createStream(ctx context.Context) error {
+	_, err := p.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+		Name:     p.stream,
+		Subjects: []string{p.stream},
+		Storage:  jetstream.FileStorage,
+	})
+	return err
 }
 
 // Close tears down the NATS connection. Call on shutdown.
