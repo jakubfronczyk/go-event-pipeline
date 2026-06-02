@@ -33,6 +33,24 @@ services:
       timeout: 2s
       retries: 10
 
+  nats:
+    image: nats:2.10-alpine
+    container_name: gep-nats
+    # -js enables JetStream (durable, on-disk). Without it you only get
+    # core NATS = fire-and-forget. -sd sets the on-disk store directory.
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    volumes:
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8222/healthz || exit 1"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
 volumes:
   producer-db-data:
   consumer-db-data:
+  nats-data:
