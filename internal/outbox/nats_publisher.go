@@ -82,7 +82,7 @@ func (p *NatsPublisher) EnsureStream(ctx context.Context) error {
 func (p *NatsPublisher) createStream(ctx context.Context) error {
 	_, err := p.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name:     p.stream,
-		Subjects: []string{p.stream},
+		Subjects: []string{p.subject},
 		Storage:  jetstream.FileStorage,
 	})
 	return err

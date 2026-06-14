@@ -50,6 +50,13 @@ func main() {
 
 	defer publisher.Close()
 
+	// Create the JetStream stream before anything publishes or consumes.
+	// Idempotent: safe to call on every startup.
+	if err := publisher.EnsureStream(ctx); err != nil {
+		slog.Error("failed to ensure nats stream", "error", err)
+		os.Exit(1)
+	}
+
 	dispatcher := outbox.NewDispatcher(pool, publisher, 5*time.Second, 10)
 	dispatcherDone := make(chan struct{})
 	go func() {

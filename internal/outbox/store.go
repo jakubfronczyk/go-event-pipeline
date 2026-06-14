@@ -66,7 +66,7 @@ func MarkDelivered(ctx context.Context, pool *pgxpool.Pool, ids []int64) error {
 	const query = `
                 UPDATE outbox
                 SET    status        = 'delivered',
-                       dispatched_at = NOW()
+                       delivered_at = NOW()
                 WHERE  id = ANY($1)
         `
 	_, err := pool.Exec(ctx, query, ids)
