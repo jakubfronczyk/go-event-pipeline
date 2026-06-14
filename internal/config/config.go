@@ -42,3 +42,29 @@ func (c *Config) validate() error {
 
 	return nil
 }
+
+type ConsumerConfig struct {
+	DatabaseURL string
+	NatsURL     string
+	NatsStream  string
+	NatsSubject string
+}
+
+func LoadConsumer() (*ConsumerConfig, error) {
+	cfg := &ConsumerConfig{
+		DatabaseURL: os.Getenv("CONSUMER_DB_URL"),
+		NatsURL:     os.Getenv("NATS_URL"),
+		NatsStream:  os.Getenv("NATS_STREAM"),
+		NatsSubject: os.Getenv("NATS_SUBJECT"),
+	}
+	if cfg.DatabaseURL == "" {
+		return nil, errors.New("CONSUMER_DB_URL is required")
+	}
+	if cfg.NatsURL == "" {
+		return nil, errors.New("NATS_URL is required")
+	}
+	if cfg.NatsStream == "" {
+		return nil, errors.New("NATS_STREAM is required")
+	}
+	return cfg, nil
+}

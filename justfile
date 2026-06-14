@@ -35,6 +35,10 @@ logs:
 run-producer:
     go run ./cmd/producer
 
+# Run the consumer service
+run-consumer:
+    go run ./cmd/consumer
+
 # Build the producer binary into bin/
 build-producer:
     go build -o bin/producer ./cmd/producer
