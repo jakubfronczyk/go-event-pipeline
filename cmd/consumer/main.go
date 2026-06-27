@@ -2,18 +2,22 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/nats-io/nats.go"
+	"github.com/jackc/pgx/v5/pgxpool"
+	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/jakubfronczyk/go-event-pipeline/internal/config"
 	"github.com/jakubfronczyk/go-event-pipeline/internal/consumer"
+	"github.com/jakubfronczyk/go-event-pipeline/internal/consumer/read"
 	"github.com/jakubfronczyk/go-event-pipeline/internal/db"
 )
 
@@ -41,16 +45,16 @@ func main() {
 
 	pool, err := db.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
-		slog.Error("failed to connect do db", "error", err)
+		slog.Error("failed to connect to db", "error", err)
 		os.Exit(1)
 	}
 	defer pool.Close()
 
-	nc, err := nats.Connect(
+	nc, err := natsgo.Connect(
 		cfg.NatsURL,
-		nats.RetryOnFailedConnect(true),
-		nats.MaxReconnects(-1),
-		nats.ReconnectWait(2*time.Second),
+		natsgo.RetryOnFailedConnect(true),
+		natsgo.MaxReconnects(-1),
+		natsgo.ReconnectWait(2*time.Second),
 	)
 	if err != nil {
 		slog.Error("failed to connect to nats", "error", err)
@@ -64,66 +68,105 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Durable consumer: the server remembers our position
-	// across restarts. AckExplicit = we ACK each message
-	// by hand. MaxDeliver caps redelivery of a poison msg.
-	cons, err := js.CreateOrUpdateConsumer(
-		ctx,
-		cfg.NatsStream,
-		jetstream.ConsumerConfig{
+	httpErr := startHTTPServer(ctx, pool)
+	natsErr := startNATSConsumer(ctx, cfg, js, pool)
+
+	slog.Info("consumer started", "durable", durableName)
+
+	select {
+	case err := <-httpErr:
+		slog.Error("http server crashed", "error", err)
+	case err := <-natsErr:
+		slog.Error("nats consumer crashed", "error", err)
+	case <-ctx.Done():
+		slog.Info("consumer shutting down")
+	}
+}
+
+func startHTTPServer(ctx context.Context, pool *pgxpool.Pool) <-chan error {
+	errCh := make(chan error, 1)
+
+	store := read.NewStore(pool)
+	handler := read.NewHandler(store)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /users", handler.List)
+	mux.HandleFunc("GET /users/{id}", handler.GetByID)
+
+	server := &http.Server{
+		Addr:              ":8081",
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	go func() {
+		slog.Info("read api listening", "addr", server.Addr)
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	return errCh
+}
+
+func startNATSConsumer(
+	ctx context.Context,
+	cfg *config.ConsumerConfig,
+	js jetstream.JetStream,
+	pool *pgxpool.Pool,
+) <-chan error {
+	errCh := make(chan error, 1)
+
+	h := consumer.NewHandler(pool)
+	msgRouter := consumer.NewRouter(&noopDLQ{}, map[string]consumer.HandlerFunc{
+		"user.UserRegistered": h.HandleUserRegistered,
+		"user.UserUpdated":    h.HandleUserUpdated,
+	})
+
+	go func() {
+		cons, err := js.CreateOrUpdateConsumer(ctx, cfg.NatsStream, jetstream.ConsumerConfig{
 			Durable:       durableName,
 			AckPolicy:     jetstream.AckExplicitPolicy,
 			FilterSubject: cfg.NatsSubject,
 			MaxDeliver:    5,
-		},
-	)
-	if err != nil {
-		slog.Error("failed to create consumer", "error", err)
-		os.Exit(1)
-	}
+		})
+		if err != nil {
+			errCh <- err
+			return
+		}
 
-	handler := consumer.NewHandler(pool)
-	router := consumer.NewRouter(&noopDLQ{}, map[string]consumer.HandlerFunc{
-		"user.UserRegistered": handler.HandleUserRegistered,
-		"user.UserUpdated":    handler.HandleUserUpdated,
-	})
-	slog.Info("consumer started", "durable", durableName)
+		cc, err := cons.Consume(func(msg jetstream.Msg) {
+			handleMessage(ctx, msgRouter, msg)
+		})
+		if err != nil {
+			errCh <- err
+			return
+		}
+		defer cc.Stop()
 
-	// Consume runs the callback in background goroutines
-	// until we Stop it.
-	cc, err := cons.Consume(func(msg jetstream.Msg) {
-		handleMessage(ctx, router, msg)
-	})
-	if err != nil {
-		slog.Error("failed to start consume", "error", err)
-		os.Exit(1)
-	}
-	defer cc.Stop()
+		<-ctx.Done()
+	}()
 
-	<-ctx.Done()
-	slog.Info("consumer shutting down")
+	return errCh
 }
 
-func handleMessage(
-	ctx context.Context,
-	router *consumer.Router,
-	msg jetstream.Msg,
-) {
-	// event_id rides in the Nats-Msg-Id header.
+func handleMessage(ctx context.Context, msgRouter *consumer.Router, msg jetstream.Msg) {
 	idStr := msg.Headers().Get(jetstream.MsgIDHeader)
 	eventID, err := uuid.Parse(idStr)
 	if err != nil {
 		slog.Error("bad event id", "value", idStr, "error", err)
-		_ = msg.Term() // unparseable — never redeliver
+		_ = msg.Term()
 		return
 	}
 
-	// event_type is the subject, e.g. "user.UserRegistered".
 	eventType := msg.Subject()
 
-	if err := router.Route(ctx, eventID, eventType, msg.Data()); err != nil {
+	if err := msgRouter.Route(ctx, eventID, eventType, msg.Data()); err != nil {
 		slog.Error("route failed", "event_id", eventID, "error", err)
-		_ = msg.Nak() // don't ack — JetStream redelivers
+		_ = msg.Nak()
 		return
 	}
 
