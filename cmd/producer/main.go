@@ -80,6 +80,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", healthHandler)
 	mux.HandleFunc("POST /users", usersHandler.Register)
+	mux.HandleFunc("PATCH /users/{id}", usersHandler.Update)
 
 	server := &http.Server{
 		Addr:              ":8080",

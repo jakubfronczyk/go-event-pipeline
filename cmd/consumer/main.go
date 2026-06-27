@@ -19,6 +19,13 @@ import (
 
 const durableName = "user-consumer"
 
+type noopDLQ struct{}
+
+func (n *noopDLQ) Publish(_ context.Context, eventType string, _ []byte) error {
+	slog.Warn("dlq: unknown event type, dropping", "event_type", eventType)
+	return nil
+}
+
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	slog.SetDefault(logger)
@@ -76,12 +83,16 @@ func main() {
 	}
 
 	handler := consumer.NewHandler(pool)
+	router := consumer.NewRouter(&noopDLQ{}, map[string]consumer.HandlerFunc{
+		"user.UserRegistered": handler.HandleUserRegistered,
+		"user.UserUpdated":    handler.HandleUserUpdated,
+	})
 	slog.Info("consumer started", "durable", durableName)
 
 	// Consume runs the callback in background goroutines
 	// until we Stop it.
 	cc, err := cons.Consume(func(msg jetstream.Msg) {
-		handleMessage(ctx, handler, msg)
+		handleMessage(ctx, router, msg)
 	})
 	if err != nil {
 		slog.Error("failed to start consume", "error", err)
@@ -95,7 +106,7 @@ func main() {
 
 func handleMessage(
 	ctx context.Context,
-	h *consumer.Handler,
+	router *consumer.Router,
 	msg jetstream.Msg,
 ) {
 	// event_id rides in the Nats-Msg-Id header.
@@ -110,8 +121,8 @@ func handleMessage(
 	// event_type is the subject, e.g. "user.UserRegistered".
 	eventType := msg.Subject()
 
-	if err := h.Process(ctx, eventID, eventType, msg.Data()); err != nil {
-		slog.Error("process failed", "event_id", eventID, "error", err)
+	if err := router.Route(ctx, eventID, eventType, msg.Data()); err != nil {
+		slog.Error("route failed", "event_id", eventID, "error", err)
 		_ = msg.Nak() // don't ack — JetStream redelivers
 		return
 	}
