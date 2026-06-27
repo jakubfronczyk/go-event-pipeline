@@ -128,33 +128,6 @@ curl -X POST localhost:8080/users \
 
 ---
 
-## Milestones
-
-- [x] **M1** — Producer: HTTP handler + transactional write to users + outbox tables
-- [ ] **M2** — Producer: outbox dispatcher (polling, publish to stdout, mark delivered)
-- [ ] **M3** — Swap stdout for NATS; build consumer with inbox deduplication
-- [ ] **M4** — Consumer-side outbox for SMTP side effects
-- [ ] **M5** — Retry policy with exponential backoff + discarded state
-- [ ] **M6** — Retention worker, structured logging, Prometheus metrics
-- [ ] **M7** — Multi-instance dispatcher with `SELECT ... FOR UPDATE SKIP LOCKED`
-- [ ] **M8** — Integration tests with `testcontainers-go`
-- [ ] **M9** — Graceful shutdown via context cancellation across all workers
-
----
-
-## Design decisions & trade-offs
-
-**Why polling instead of CDC (Debezium)?**
-CDC tailing the Postgres WAL is lower-latency and arguably more elegant, but adds significant operational complexity (Debezium + Kafka Connect). Polling with `SELECT ... FOR UPDATE SKIP LOCKED` scales to tens of thousands of events per second and is trivial to run. The right trade-off for services under that throughput.
-
-**Why NATS instead of Kafka?**
-Kafka is the more common choice in production, but for a portfolio piece NATS is dramatically simpler to run locally and exercises the same patterns. The `broker` package abstracts the broker interface so swapping to Kafka/RabbitMQ is mechanical.
-
-**Why a consumer-side outbox?**
-The inbox alone prevents duplicate _processing_, but external side effects (sending email) still have their own dual-write problem between "mark processed" and "send email." The consumer's outbox captures the side effect as a DB row first, then a separate worker performs it reliably.
-
----
-
 ## References
 
 - [Pattern: Transactional outbox — microservices.io](https://microservices.io/patterns/data/transactional-outbox.html)
