@@ -13,7 +13,7 @@ import (
 	"github.com/jakubfronczyk/go-event-pipeline/internal/config"
 	"github.com/jakubfronczyk/go-event-pipeline/internal/db"
 	"github.com/jakubfronczyk/go-event-pipeline/internal/outbox"
-	"github.com/jakubfronczyk/go-event-pipeline/internal/users"
+	"github.com/jakubfronczyk/go-event-pipeline/internal/producer"
 )
 
 func main() {
@@ -74,8 +74,8 @@ func main() {
 		"db_name", pool.Config().ConnConfig.Database,
 	)
 
-	usersService := users.NewService(pool)
-	usersHandler := users.NewHandler(usersService)
+	usersService := producer.NewService(pool)
+	usersHandler := producer.NewHandler(usersService)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", healthHandler)
