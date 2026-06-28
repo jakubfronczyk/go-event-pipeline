@@ -1,6 +1,6 @@
 # go-event-pipeline
 
-A reliable event-driven pipeline in Go, implementing the **Transactional Outbox** and **Inbox** patterns end-to-end. Two services (producer + consumer) communicate through a message broker with guaranteed delivery and idempotent processing — no lost events, no duplicated side effects.
+A reliable event-driven pipeline in Go, implementing the **Transactional Outbox**, **Inbox**, and **CQRS** patterns end-to-end. Two services (producer + consumer) communicate through a message broker with guaranteed delivery and idempotent processing — no lost events, no duplicated side effects.
 
 Built as a practical study of distributed systems reliability patterns.
 
@@ -24,28 +24,29 @@ This is the classic **dual-write problem** in distributed systems. Outbox solves
 ```
 ┌──────────────────────────┐                    ┌──────────────────────────┐
 │      Producer service    │                    │      Consumer service    │
-│      (user-service)      │                    │      (email-service)     │
+│         :8080            │                    │         :8081            │
 │                          │                    │                          │
-│  POST /users             │                    │  subscribes to           │
-│      │                   │                    │  UserRegistered events   │
-│      ▼                   │                    │      │                   │
-│  ┌──────────────────┐    │                    │      ▼                   │
-│  │ BEGIN TX         │    │                    │  ┌──────────────────┐    │
-│  │  INSERT user     │    │   ┌──────────┐     │  │ BEGIN TX         │    │
-│  │  INSERT outbox   │    │   │          │     │  │ dedup via inbox  │    │
-│  │ COMMIT           │    │   │  Broker  │     │  │ INSERT inbox     │    │
-│  └──────────────────┘    │   │  (NATS)  │     │  │ INSERT outbox    │    │
-│      │                   │   │          │     │  │  (SendEmail job) │    │
-│      ▼                   │   └──────────┘     │  │ COMMIT           │    │
-│  ┌──────────────────┐    │      ▲     │       │  └──────────────────┘    │
-│  │  Dispatcher      │────┼──────┘     └───────┼─►     │                  │
-│  │  (polls outbox,  │    │                    │       ▼                  │
-│  │  publishes,      │    │                    │  ┌──────────────────┐    │
-│  │  retries)        │    │                    │  │  SMTP worker     │    │
-│  └──────────────────┘    │                    │  │  (reads outbox,  │    │
-│                          │                    │  │  sends email)    │    │
-│        PostgreSQL        │                    │  └──────────────────┘    │
-│                          │                    │        PostgreSQL        │
+│  POST /users             │                    │  GET /users              │
+│  PATCH /users/{id}       │                    │  GET /users/{id}         │
+│      │                   │                    │      │                   │
+│      ▼                   │                    │      ▼                   │
+│  ┌──────────────────┐    │                    │  ┌──────────────────┐    │
+│  │ BEGIN TX         │    │                    │  │  Read from       │    │
+│  │  INSERT user     │    │   ┌──────────┐     │  │  consumer DB     │    │
+│  │  INSERT outbox   │    │   │          │     │  └──────────────────┘    │
+│  │ COMMIT           │    │   │  NATS    │     │                          │
+│  └──────────────────┘    │   │ JetStream│     │  NATS worker:            │
+│      │                   │   │          │     │  ┌──────────────────┐    │
+│      ▼                   │   └──────────┘     │  │ BEGIN TX         │    │
+│  ┌──────────────────┐    │      ▲     │       │  │ dedup via inbox  │    │
+│  │  Dispatcher      │────┼──────┘     └───────┼─►│ upsert projection│   │
+│  │  (polls outbox,  │    │                    │  │ COMMIT → ACK     │    │
+│  │  publishes,      │    │                    │  └──────────────────┘    │
+│  │  retries)        │    │                    │                          │
+│  └──────────────────┘    │                    │  Unknown events → DLQ    │
+│                          │                    │                          │
+│        PostgreSQL        │                    │        PostgreSQL        │
+│          :5433           │                    │          :5434           │
 └──────────────────────────┘                    └──────────────────────────┘
 ```
 
@@ -57,15 +58,23 @@ This is the classic **dual-write problem** in distributed systems. Outbox solves
 
 ### Transactional Outbox (producer side)
 
-The producer writes both the business data and the event to its database in one transaction. A background dispatcher reads the outbox table and publishes to the broker, with retries and backoff. The database is the single source of truth — if publishing fails, the event stays and is retried.
+The producer writes both the business data and the event to its database in one transaction. A background dispatcher reads the outbox table and publishes to NATS JetStream, with retries. The database is the single source of truth — if publishing fails, the event stays and is retried.
 
-### Inbox (consumer side)
+### Inbox / Deduplication (consumer side)
 
-The consumer stores every processed event ID in an inbox table, deduplicating incoming duplicates. Side effects that can't be part of a DB transaction (SMTP, external APIs) are themselves moved through the consumer's own outbox.
+The consumer stores every processed event ID in a `processed_events` table inside the same transaction as the business write. Duplicate deliveries are detected by the unique constraint on `event_id` and silently ACK'd.
 
-### At-least-once delivery + idempotent consumers
+### CQRS (Command Query Responsibility Segregation)
 
-The industry-standard contract for reliable event-driven systems. Exactly-once delivery across systems is mathematically impossible (Two Generals Problem); this pipeline provides the practical equivalent through deduplication.
+Writes go to the producer service and its DB. Reads come from the consumer service and its own DB — a projection kept in sync via events. The two DBs share nothing except the NATS event stream.
+
+### Dead Letter Queue (DLQ)
+
+Unknown or unroutable events are persisted to a `dead_letters` table in the consumer DB instead of being dropped. Each entry records the event ID, type, raw payload, and reason for rejection.
+
+### Graceful shutdown
+
+Both services drain in-flight work before exiting. The producer runs a final outbox flush after the dispatcher stops. The consumer waits for all in-flight message handlers to complete before closing the DB pool.
 
 ---
 
@@ -76,8 +85,8 @@ The industry-standard contract for reliable event-driven systems. Exactly-once d
 | Language         | Go 1.25+              | Simple concurrency primitives, strong stdlib for HTTP/DB                                                |
 | Database         | PostgreSQL 16         | Transactional outbox needs a real RDBMS; `SELECT ... FOR UPDATE SKIP LOCKED` for dispatcher concurrency |
 | DB driver        | `pgx/v5`              | Native Postgres driver with connection pooling                                                          |
-| Message broker   | NATS JetStream        | Lightweight, idiomatic in Go, persistent subscriptions                                                  |
-| Migrations       | `golang-migrate`      | Versioned schema changes                                                                                |
+| Message broker   | NATS JetStream        | Lightweight, idiomatic in Go, persistent subscriptions with durable consumers                           |
+| Migrations       | `golang-migrate`      | Versioned schema changes                                                                                 |
 | Logging          | `log/slog` (stdlib)   | Structured logging without third-party deps                                                             |
 | Config           | env vars + `godotenv` | 12-factor style                                                                                         |
 | Containerization | Docker Compose        | One-command local setup                                                                                 |
@@ -89,17 +98,22 @@ The industry-standard contract for reliable event-driven systems. Exactly-once d
 ```
 go-event-pipeline/
 ├── cmd/
-│   ├── producer/        # user-service: HTTP API + outbox dispatcher
-│   └── consumer/        # email-service: event subscriber + inbox + SMTP worker
+│   ├── producer/            # Write service: HTTP API + outbox dispatcher
+│   └── consumer/            # Read service: NATS worker + HTTP read API
 ├── internal/
-│   ├── outbox/          # reusable outbox storage + dispatcher
-│   ├── inbox/           # reusable inbox deduplication
-│   ├── broker/          # NATS publisher/subscriber abstractions
-│   └── db/              # connection pool helpers
+│   ├── producer/            # HTTP handler + user service (write side)
+│   ├── consumer/            # NATS event handlers (UserRegistered, UserUpdated)
+│   │   └── read/            # HTTP handler + store for read API
+│   ├── outbox/              # Outbox storage, dispatcher, NATS publisher
+│   ├── inbox/               # Inbox deduplication
+│   ├── dlq/                 # Dead letter queue store
+│   ├── config/              # Config loading from env
+│   └── db/                  # Connection pool helpers
 ├── migrations/
-│   ├── producer/        # users + outbox schema
-│   └── consumer/        # inbox + outbox (consumer has its own outbox for SMTP)
+│   ├── producer/            # users + outbox schema
+│   └── consumer/            # users projection + processed_events + dead_letters
 ├── docker-compose.yml
+├── justfile
 └── README.md
 ```
 
@@ -107,23 +121,31 @@ go-event-pipeline/
 
 ## Running locally
 
-> Status: in active development. Setup instructions will be finalized as milestones complete.
-
 ```bash
-just up                    # Postgres + NATS
-just migrate-up            # Apply schema to both services
-just run-producer          # Start producer on :8080
-just run-consumer          # Start consumer (subscribes to events)
+# Start infrastructure
+just up
 
+# Apply migrations
+just migrate-producer-up
+just migrate-consumer-up
+
+# Start services (in separate terminals)
+just run-producer          # :8080
+just run-consumer          # :8081 (read API) + NATS worker
+
+# Create a user
 curl -X POST localhost:8080/users \
   -H "Content-Type: application/json" \
   -d '{"email":"jakub@example.com","name":"Jakub"}'
 
-# → Row inserted in producer DB
-# → Event appears in producer outbox table
-# → Dispatcher publishes to NATS within ~1s
-# → Consumer receives event, inserts inbox row, queues SMTP job
-# → SMTP worker logs "would send welcome email to jakub@example.com"
+# Update a user
+curl -X PATCH localhost:8080/users/1 \
+  -H "Content-Type: application/json" \
+  -d '{"email":"jakub-new@example.com","name":"Jakub Updated"}'
+
+# Read from consumer (synced via events)
+curl localhost:8081/users
+curl localhost:8081/users/1
 ```
 
 ---
