@@ -16,7 +16,7 @@ import (
 type HandlerFunc func(ctx context.Context, eventID uuid.UUID, payload []byte) error
 
 type DLQPublisher interface {
-	Publish(ctx context.Context, eventType string, payload []byte) error
+	Publish(ctx context.Context, eventID uuid.UUID, eventType string, payload []byte, reason string) error
 }
 
 type Router struct {
@@ -34,8 +34,8 @@ func NewRouter(dlq DLQPublisher, handlers map[string]HandlerFunc) *Router {
 func (r *Router) Route(ctx context.Context, eventID uuid.UUID, eventType string, payload []byte) error {
 	handler, ok := r.hanlders[eventType]
 	if !ok {
-		_ = r.dlq.Publish(ctx, eventType, payload)
-		return ErrUnknownEventType
+		_ = r.dlq.Publish(ctx, eventID, eventType, payload, "unknown event type")
+		return nil
 	}
 	return handler(ctx, eventID, payload)
 }

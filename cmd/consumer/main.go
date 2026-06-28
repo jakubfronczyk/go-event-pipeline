@@ -20,14 +20,16 @@ import (
 	"github.com/jakubfronczyk/go-event-pipeline/internal/consumer"
 	"github.com/jakubfronczyk/go-event-pipeline/internal/consumer/read"
 	"github.com/jakubfronczyk/go-event-pipeline/internal/db"
+	"github.com/jakubfronczyk/go-event-pipeline/internal/dlq"
 )
 
 const durableName = "user-consumer"
 
 type noopDLQ struct{}
 
-func (n *noopDLQ) Publish(_ context.Context, eventType string, _ []byte) error {
-	slog.Warn("dlq: unknown event type, dropping", "event_type", eventType)
+func (n *noopDLQ) Publish(_ context.Context, eventID uuid.UUID, eventType string, _ []byte, reason string) error {
+	slog.Warn("dlq: dropping", "event_id", eventID, "event_type", eventType, "reason",
+		reason)
 	return nil
 }
 
@@ -123,7 +125,8 @@ func startNATSConsumer(
 	var wg sync.WaitGroup
 
 	h := consumer.NewHandler(pool)
-	msgRouter := consumer.NewRouter(&noopDLQ{}, map[string]consumer.HandlerFunc{
+	dlgStore := dlq.NewStore(pool)
+	msgRouter := consumer.NewRouter(dlgStore, map[string]consumer.HandlerFunc{
 		"user.UserRegistered": h.HandleUserRegistered,
 		"user.UserUpdated":    h.HandleUserUpdated,
 	})
