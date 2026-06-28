@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -119,6 +120,7 @@ func startNATSConsumer(
 	pool *pgxpool.Pool,
 ) <-chan error {
 	errCh := make(chan error, 1)
+	var wg sync.WaitGroup
 
 	h := consumer.NewHandler(pool)
 	msgRouter := consumer.NewRouter(&noopDLQ{}, map[string]consumer.HandlerFunc{
@@ -139,15 +141,20 @@ func startNATSConsumer(
 		}
 
 		cc, err := cons.Consume(func(msg jetstream.Msg) {
-			handleMessage(ctx, msgRouter, msg)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				handleMessage(ctx, msgRouter, msg)
+			}()
 		})
 		if err != nil {
 			errCh <- err
 			return
 		}
-		defer cc.Stop()
 
 		<-ctx.Done()
+		cc.Stop()
+		wg.Wait()
 	}()
 
 	return errCh
