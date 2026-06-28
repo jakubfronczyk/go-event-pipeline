@@ -43,6 +43,10 @@ func (d *Dispatcher) Run(ctx context.Context) error {
 	}
 }
 
+func (d *Dispatcher) Flush(ctx context.Context) error {
+	return d.dispatch(ctx)
+}
+
 func (d *Dispatcher) dispatch(ctx context.Context) error {
 	batch, err := FetchBatch(ctx, d.pool, d.batchSize)
 	if err != nil {

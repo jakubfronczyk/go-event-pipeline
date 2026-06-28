@@ -118,7 +118,13 @@ func main() {
 	}
 
 	<-dispatcherDone
-	slog.Info("dispatcher stopped wihtout problems")
+
+	if err := dispatcher.Flush(context.Background()); err != nil {
+		slog.Error("final outbox flush failed", "error", err)
+	} else {
+		slog.Info("dispatcher stopped wihtout problems")
+	}
+	slog.Info("final outbox flush done")
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
