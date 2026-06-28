@@ -78,6 +78,21 @@ Both services drain in-flight work before exiting. The producer runs a final out
 
 ---
 
+## Production considerations
+
+This project uses pragmatic choices suited for learning and local development. Here is how each would evolve in a production system:
+
+| This project | Production alternative | When you'd switch |
+| ------------ | ---------------------- | ----------------- |
+| NATS JetStream | Apache Kafka | When you need multi-day event retention, consumer group rebalancing, or ecosystem tooling (Kafka Connect, ksqlDB) |
+| Polling outbox dispatcher | CDC with Debezium | When polling latency (~5s) is too slow or DB polling load becomes a concern at scale |
+| Single dispatcher instance | Multiple dispatcher instances | `SELECT ... FOR UPDATE SKIP LOCKED` already supports horizontal scaling — just run more instances |
+| In-process DLQ (Postgres table) | Dedicated dead-letter topic (Kafka/NATS) | When a separate team needs to monitor, alert on, or replay failed events independently |
+| Two services (producer + consumer) | Per-domain microservices | When different domains need independent deployments, scaling, or tech stacks |
+| Manual `sync.WaitGroup` shutdown | `errgroup` + structured lifecycle | When you have many workers and need unified error propagation and cancellation |
+
+---
+
 ## Tech stack
 
 | Concern          | Choice                | Why                                                                                                     |
