@@ -165,8 +165,29 @@ curl localhost:8081/users/1
 
 ---
 
+## Testing
+
+Integration tests run against real Postgres instances (no mocks). Each test cleans up after itself.
+
+```bash
+just up               # infrastructure must be running
+just migrate-producer-up
+just migrate-consumer-up
+just test
+```
+
+| Package | What is tested |
+| ------- | -------------- |
+| `internal/inbox` | First-time insert succeeds, duplicate returns `ErrDuplicate` |
+| `internal/consumer` | `HandleUserRegistered` writes projection, duplicate event is silently ignored |
+| `internal/outbox` | Dispatcher flushes pending events and marks them delivered |
+
+---
+
 ## References
 
 - [Pattern: Transactional outbox — microservices.io](https://microservices.io/patterns/data/transactional-outbox.html)
 - [Pattern: Idempotent consumer — microservices.io](https://microservices.io/patterns/communication-style/idempotent-consumer.html)
-- The Two Generals Problem — why exactly-once delivery is impossible
+- [Pattern: CQRS — microservices.io](https://microservices.io/patterns/data/cqrs.html)
+- [Pattern: Dead Letter Queue — aws.amazon.com](https://aws.amazon.com/what-is/dead-letter-queue/)
+- [The Two Generals Problem — why exactly-once delivery is impossible](https://en.wikipedia.org/wiki/Two_Generals%27_Problem)

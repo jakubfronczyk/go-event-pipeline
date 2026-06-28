@@ -96,3 +96,7 @@ migrate-consumer-status:
 # Force consumer migrations to a specific version (usage: just migrate-consumer-force VERSION)
 migrate-consumer-force version:
     migrate -path migrations/consumer -database "$CONSUMER_DB_URL" force {{version}}
+    
+# Run all tests
+test:
+    go test ./...
