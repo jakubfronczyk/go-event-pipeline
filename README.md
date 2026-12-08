@@ -2,8 +2,6 @@
 
 A reliable event-driven pipeline in Go, implementing the **Transactional Outbox**, **Inbox**, and **CQRS** patterns end-to-end. Two services (producer + consumer) communicate through a message broker with guaranteed delivery and idempotent processing — no lost events, no duplicated side effects.
 
-Built as a practical study of distributed systems reliability patterns.
-
 ---
 
 ## The problem
